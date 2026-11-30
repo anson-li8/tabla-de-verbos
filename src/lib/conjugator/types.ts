@@ -291,7 +291,7 @@ export const VERBS: Record<string, VerbAttrs> = {
   ]),
   caber: v(ER, false, NO_SC, { future: "cabr", yo: "quep", pret: ["cupe", "cupiste", "cupo", "cupimos", "cupieron"] }, [
     { inf: "fit", ger: "fitting", part: "fit", pret: "fit" },
-    { inf: "fit", ger: "fitting", part: "fitted", pret: "fitted" },
+    { inf: "fit", ger: "fitting", part: "fit", pret: "fitted" },
   ]),
   dar: v(AR, false, NO_SC, { pret: ["di", "diste", "dio", "dimos", "dieron"], subj: ["dé", "des", "dé", "demos", "den", "deis"], pres: ["doy", "das", "da", "damos", "dan", "dais"] }, [
     { inf: "give", ger: "giving", part: "given", pret: "gave" },
