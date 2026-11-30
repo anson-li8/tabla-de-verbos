@@ -15,7 +15,7 @@
 // Bump CACHE on shell changes — old caches purge on activate.
 // ─────────────────────────────────────────────────────────────
 
-const CACHE = "tdv-shell-v3";
+const CACHE = "tdv-shell-v4";
 
 /** truly immutable, safe to serve without revalidation */
 const IMMUTABLE = [
