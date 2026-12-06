@@ -2,7 +2,16 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { motion, useAnimationControls } from "framer-motion";
-import { Check, Dices, Eraser, Eye, EyeOff, Loader2 } from "lucide-react";
+import {
+  Check,
+  Dices,
+  Download,
+  Eraser,
+  Eye,
+  EyeOff,
+  ListOrdered,
+  Loader2,
+} from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -12,6 +21,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useToast } from "@/hooks/use-toast";
+import { type ChartOrder } from "@/lib/chart-order";
 import {
   ALL_VERBS,
   SP5_VERBS,
@@ -26,6 +36,7 @@ import { cn } from "@/lib/utils";
 
 import { buildRevealData, checkChart } from "./chart-check";
 import { ConjugationChart } from "./conjugation-chart";
+import { downloadChartSnapshot } from "./chart-snapshot";
 import { SubjectPicker } from "./subject-picker";
 import { VerbOfDay } from "./verb-of-day";
 import {
@@ -58,6 +69,7 @@ interface PersistedState {
   verb: string;
   subject: SubjectKey;
   level: LevelFilter;
+  order: ChartOrder;
   answers: AnswersMap;
 }
 
@@ -72,10 +84,15 @@ export default function TablesMode({ onQuizVerb }: TablesModeProps) {
   const [verb, setVerb] = useState("hablar");
   const [subject, setSubject] = useState<SubjectKey>("yo");
   const [level, setLevel] = useState<LevelFilter>("all");
+  // chart layout — "quiz" matches the order of the in-class paper quizzes
+  const [order, setOrder] = useState<ChartOrder>("app");
   const [answers, setAnswers] = useState<AnswersMap>({});
   const [verdicts, setVerdicts] = useState<VerdictsMap>({});
   const [revealMode, setRevealMode] = useState(false);
   const [checking, setChecking] = useState(false);
+  // true while the PNG snapshot is being rendered (canvas is sync, the
+  // blob round-trip is not — the button shows a spinner meanwhile)
+  const [saving, setSaving] = useState(false);
   const [hydrated, setHydrated] = useState(false);
 
   // ── reveal mode: the reference chart, computed locally (the
@@ -131,6 +148,9 @@ export default function TablesMode({ onQuizVerb }: TablesModeProps) {
         ) {
           setLevel(saved.level);
         }
+        if (saved.order === "app" || saved.order === "quiz") {
+          setOrder(saved.order);
+        }
         if (saved.answers && typeof saved.answers === "object") {
           const clean: AnswersMap = {};
           for (const row of TENSE_ROWS) {
@@ -157,12 +177,12 @@ export default function TablesMode({ onQuizVerb }: TablesModeProps) {
   useEffect(() => {
     if (!hydrated) return;
     try {
-      const state: PersistedState = { verb, subject, level, answers };
+      const state: PersistedState = { verb, subject, level, order, answers };
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
       // storage unavailable — practice without persistence
     }
-  }, [hydrated, verb, subject, level, answers]);
+  }, [hydrated, verb, subject, level, order, answers]);
 
   // ── check answers ───────────────────────────────────────────
   const handleCheck = useCallback(() => {
@@ -322,6 +342,27 @@ export default function TablesMode({ onQuizVerb }: TablesModeProps) {
     setRevealMode((prev) => !prev);
   }, []);
 
+  const handleSnapshot = useCallback(async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const ok = await downloadChartSnapshot({
+        verb,
+        subject,
+        order,
+        masteredRows,
+      });
+      toast({
+        title: ok ? "chart saved" : "couldn't make the picture",
+        description: ok
+          ? `${verb} · ${subject} — answers included, in ${order} order`
+          : "try again in a moment",
+      });
+    } finally {
+      setSaving(false);
+    }
+  }, [saving, verb, subject, order, masteredRows, toast]);
+
   return (
     <div className="flex flex-col gap-4 sm:gap-6">
       {/* ── verb of the day spotlight ── */}
@@ -440,6 +481,56 @@ export default function TablesMode({ onQuizVerb }: TablesModeProps) {
               <TooltipTrigger asChild>
                 <Button
                   variant="outline"
+                  onClick={() =>
+                    setOrder((prev) => (prev === "app" ? "quiz" : "app"))
+                  }
+                  aria-pressed={order === "quiz"}
+                  className={cn(
+                    "h-11 rounded-xl px-4 font-mono text-xs uppercase tracking-[0.14em]",
+                    order === "quiz" &&
+                      "border-accent-foreground/30 bg-accent text-accent-foreground hover:bg-accent/80"
+                  )}
+                >
+                  <ListOrdered className="size-4" aria-hidden="true" />
+                  {order === "quiz" ? "quiz order" : "app order"}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                {order === "quiz"
+                  ? "rows match the in-class quiz — click for the app order"
+                  : "click to reorder the rows like the in-class quiz"}
+              </TooltipContent>
+            </Tooltip>
+
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="outline"
+                  onClick={() => void handleSnapshot()}
+                  disabled={saving}
+                  className="h-11 rounded-xl px-4 font-mono text-xs uppercase tracking-[0.14em]"
+                >
+                  {saving ? (
+                    <Loader2
+                      className="size-4 animate-spin"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Download className="size-4" aria-hidden="true" />
+                  )}
+                  {saving ? "saving" : "png"}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                download a picture of this chart — all answers shown, in the
+                current order
+              </TooltipContent>
+            </Tooltip>
+
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="outline"
                   onClick={handleRandom}
                   className="h-11 rounded-xl px-4 font-mono text-xs uppercase tracking-[0.14em]"
                 >
@@ -468,6 +559,7 @@ export default function TablesMode({ onQuizVerb }: TablesModeProps) {
         revealData={revealData}
         masteredRows={masteredRows}
         masteredCount={masteredCount}
+        order={order}
         onAnswerChange={handleAnswerChange}
         onRequestCheck={handleCheck}
         onQuizVerb={onQuizVerb}

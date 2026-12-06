@@ -22,11 +22,16 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import {
+  chartGroups,
+  GROUP_META,
+  type ChartGroup,
+  type ChartOrder,
+} from "@/lib/chart-order";
+import {
   SUBJECTS,
   TENSE_ROWS,
   verbGlosses,
   verbLevel,
-  type RowGroup,
   type RowKey,
   type RowMeta,
   type SubjectKey,
@@ -41,31 +46,10 @@ import type {
 } from "./types";
 import { MASTERY_THRESHOLD } from "./use-cell-mastery";
 
-// ── group metadata ───────────────────────────────────────────
-
-const GROUP_META: Record<RowGroup, { es: string; en: string }> = {
-  base: { es: "los básicos", en: "the basics" },
-  indicative: { es: "indicativo", en: "the indicative" },
-  perfect: { es: "los perfectos", en: "the perfect tenses" },
-  subjunctive: { es: "el subjuntivo", en: "the subjunctive" },
-  imperative: { es: "el imperativo", en: "the imperative" },
-};
-
-interface GroupedRows {
-  group: RowGroup;
-  rows: RowMeta[];
+/** sections in the requested order — five for "app", four for "quiz" */
+function groupsFor(order: ChartOrder): ChartGroup[] {
+  return chartGroups(order);
 }
-
-/** static grouping of TENSE_ROWS (base → indicative → perfect → subjunctive → imperative) */
-const GROUPS: GroupedRows[] = (() => {
-  const out: GroupedRows[] = [];
-  for (const row of TENSE_ROWS) {
-    const last = out[out.length - 1];
-    if (last && last.group === row.group) last.rows.push(row);
-    else out.push({ group: row.group, rows: [row] });
-  }
-  return out;
-})();
 
 // ── verdict helpers ──────────────────────────────────────────
 
@@ -90,8 +74,14 @@ function verdictState(verdict?: AnyVerdict): VerdictState {
  * of this verb's chart is mastered for the current subject.
  * Complete groups go green; partial fills stay brick-red.
  */
-function GroupMasteryBars({ masteredRows }: { masteredRows: Set<RowKey> }) {
-  const summary = GROUPS.map((g) => {
+function GroupMasteryBars({
+  groups,
+  masteredRows,
+}: {
+  groups: ChartGroup[];
+  masteredRows: Set<RowKey>;
+}) {
+  const summary = groups.map((g) => {
     const total = g.rows.length;
     const mastered = g.rows.filter((r) => masteredRows.has(r.key)).length;
     return { group: g.group, label: GROUP_META[g.group].es, mastered, total };
@@ -290,6 +280,8 @@ interface ConjugationChartProps {
   masteredRows: Set<RowKey>;
   /** how many of the 23 rows are mastered for this verb+subject */
   masteredCount: number;
+  /** chart layout: app order or the in-class quiz order */
+  order: ChartOrder;
   onAnswerChange: (key: RowKey, lang: CellLang, value: string) => void;
   onRequestCheck: () => void;
   /** hand this verb to Practice mode for a focused quiz */
@@ -305,6 +297,7 @@ export function ConjugationChart({
   revealData,
   masteredRows,
   masteredCount,
+  order,
   onAnswerChange,
   onRequestCheck,
   onQuizVerb,
@@ -316,13 +309,17 @@ export function ConjugationChart({
 
   const subjectMeta = SUBJECTS.find((entry) => entry.key === subject);
 
+  // sections for the active chart order (five for "app", four for "quiz")
+  const groups = groupsFor(order);
+
   // Keyboard power tools:
   //  · Enter advances: español → english → next row; on the very
   //    last input it triggers Check
   //  · ↑/↓ jump between the same language column across rows
   //  · ←/→ move between cells only at caret boundaries (so normal
   //    text editing still works)
-  // Order follows the DOM (TENSE_ROWS order).
+  // Order follows the DOM — the chart's row order, so keyboard
+  // navigation follows whichever order is active.
   const handleInputKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLInputElement>) => {
       const { key } = event;
@@ -384,7 +381,7 @@ export function ConjugationChart({
         <CardDescription className="font-mono text-[11px] tracking-wide">
           {verbGlosses(verb)}
         </CardDescription>
-        <GroupMasteryBars masteredRows={masteredRows} />
+        <GroupMasteryBars groups={groups} masteredRows={masteredRows} />
         <CardAction className="self-center">
           <div className="flex flex-wrap items-center gap-1.5">
             <Badge
@@ -491,7 +488,7 @@ export function ConjugationChart({
             </span>
           </div>
 
-          {GROUPS.map((group, groupIndex) => (
+          {groups.map((group, groupIndex) => (
             <section
               key={group.group}
               aria-label={GROUP_META[group.group].es}
